@@ -1,0 +1,15 @@
+<div class="shell">
+  <header class="topbar">
+    <div class="brand">
+      <span class="dot"></span>
+      <strong>{{ title() }}</strong>
+      <span class="tag mono">Restauración de Audio</span>
+    </div>
+    <button class="btn" (click)="toggleTheme()">
+      {{ darkTheme() ? 'Tema Claro' : 'Tema Oscuro' }}
+    </button>
+  </header>
+  <main class="content">
+    <router-outlet />
+  </main>
+</div>

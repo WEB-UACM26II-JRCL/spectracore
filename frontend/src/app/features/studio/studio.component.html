@@ -1,0 +1,155 @@
+<div class="daw" (dragover)="$event.preventDefault()" (drop)="onDrop($event)">
+  <section class="toolbar">
+    <div class="group">
+      <button class="btn btn-primary" [disabled]="store.numFrames() === 0" (click)="togglePlay()">
+        {{ isPlaying() ? 'Pausa' : 'Play (Loop)' }}
+      </button>
+      <span class="mono time">{{ playheadSec().toFixed(2) }}s / {{ store.durationSec().toFixed(2) }}s</span>
+      <button class="btn" [class.btn-active]="store.abMode() === 'A'" [disabled]="store.numFrames() === 0" (click)="setAb('A')">Original (Solo Escucha)</button>
+      <button class="btn" [class.btn-active]="store.abMode() === 'B'" [disabled]="store.numFrames() === 0" (click)="setAb('B')">Restaurado (Editable)</button>
+    </div>
+
+    <div class="group">
+      <label class="btn btn-primary">Cargar Audio <input type="file" accept="audio/*" hidden (change)="onFileSelected($event)" /></label>
+      <input class="btn" style="width:170px;" placeholder="Nombre del archivo" [value]="store.exportFilename()" (input)="store.exportFilename.set($any($event.target).value)" />
+      <button class="btn" [disabled]="store.numFrames() === 0" (click)="downloadMp3()">Exportar MP3</button>
+    </div>
+  </section>
+
+  <div class="workspace">
+    <section class="tracks-area">
+      @if (store.numFrames() > 0 && (store.selection() || store.regionEdits().length > 0 || store.isTrimmed())) {
+        <div class="selection-bar">
+          @if (store.selection(); as sel) {
+            <span class="mono">Tramo: <strong>{{ sel.startSec.toFixed(1) }}s – {{ sel.endSec.toFixed(1) }}s</strong></span>
+            <button class="btn btn-primary" [disabled]="store.abMode() === 'A'" (click)="store.trimToSelection()">Recortar (Dejar solo esto)</button>
+            <button class="btn btn-danger" [disabled]="store.abMode() === 'A'" (click)="store.addRegionEdit('mute')">Silenciar pedazo</button>
+            <button class="btn" [disabled]="store.abMode() === 'A'" (click)="store.addRegionEdit('attenuate')">Bajar volumen (-12 dB)</button>
+            <button class="btn" (click)="store.selection.set(null)">Quitar selección</button>
+          }
+          @if (store.regionEdits().length > 0) {
+            <button class="btn" [disabled]="store.abMode() === 'A'" (click)="store.undoLastRegionEdit()">Deshacer tramo ({{ store.regionEdits().length }})</button>
+          }
+          @if (store.isTrimmed()) {
+            <button class="btn" (click)="store.restoreFullLength()">Restaurar duración completa</button>
+          }
+        </div>
+      }
+
+      @if (store.numFrames() === 0) {
+        <div class="empty-drop">
+          <h2>Suelta un audio aquí o haz clic en Cargar Audio</h2>
+          <p class="muted">Formatos soportados: MP3, WAV, M4A, OGG (hasta 5 min). Arrastra sobre la onda para recortar o silenciar tramos, o separa con IA.</p>
+        </div>
+      } @else if (!store.stemsReady()) {
+        <div class="track-card" style="height:280px;">
+          <div class="track-head">
+            <strong>{{ store.projectName() }}</strong>
+            <span class="muted">Clic: mover tiempo · Arrastrar: seleccionar tramo para recortar o silenciar</span>
+          </div>
+          <canvas #mainWave class="wave-canvas"
+            (pointerdown)="onWavePointerDown($event)"
+            (pointermove)="onWavePointerMove($event)"
+            (pointerup)="onWavePointerUp($event)"></canvas>
+        </div>
+      } @else {
+        @for (s of stemDefs; track s.key) {
+          <div class="track-card">
+            <div class="track-head">
+              <div class="group">
+                <span class="color-dot" [style.background]="s.color"></span>
+                <strong>{{ s.label }}</strong>
+                <span class="mono muted">{{ (store.stemGains()[s.key] * 100).toFixed(0) }}%</span>
+              </div>
+              <div class="group">
+                <button class="btn" [disabled]="store.abMode() === 'A'" (click)="soloStem(s.key)">Solo</button>
+                <button class="btn" [class.btn-danger]="store.stemGains()[s.key] <= 0.01" [disabled]="store.abMode() === 'A'" (click)="toggleMuteStem(s.key)">
+                  {{ store.stemGains()[s.key] <= 0.01 ? 'Activar' : 'Silenciar' }}
+                </button>
+                <input type="range" min="0" max="1.5" step="0.05" style="width:110px;" [disabled]="store.abMode() === 'A'" [value]="store.stemGains()[s.key]"
+                  (input)="store.setStemGain(s.key, +$any($event.target).value, false)"
+                  (change)="store.setStemGain(s.key, +$any($event.target).value, true)" />
+              </div>
+            </div>
+            <canvas #stemWave class="wave-canvas"
+              (pointerdown)="onWavePointerDown($event)"
+              (pointermove)="onWavePointerMove($event)"
+              (pointerup)="onWavePointerUp($event)"></canvas>
+          </div>
+        }
+      }
+    </section>
+
+    <aside class="sidebar">
+      <div class="card">
+        <h3>Separación con IA (Demucs)</h3>
+        <button class="btn btn-primary full" [disabled]="store.numFrames() === 0 || store.abMode() === 'A' || store.aiSeparating()" (click)="store.separateWithAi()">
+          {{ store.aiSeparating() ? 'Separando pistas con IA...' : 'Separar Voz / Música / Batería / Bajo' }}
+        </button>
+        @if (store.stemsReady()) {
+          <div class="group" style="margin-top:8px;">
+            <button class="btn" [disabled]="store.abMode() === 'A'" (click)="store.applyStemPreset('vocals')">Solo Voz</button>
+            <button class="btn" [disabled]="store.abMode() === 'A'" (click)="store.applyStemPreset('music')">Solo Música</button>
+            <button class="btn" [disabled]="store.abMode() === 'A'" (click)="store.applyStemPreset('all')">Todas</button>
+          </div>
+        }
+      </div>
+
+      <div class="card">
+        <h3>Presets Rápidos (1 Clic)</h3>
+        <div class="preset-grid">
+          <button class="btn" [class.btn-active]="store.activePreset() === 'clear-voice'" [disabled]="store.numFrames() === 0 || store.abMode() === 'A'" (click)="store.applyPreset('clear-voice')">Voz Clara</button>
+          <button class="btn" [class.btn-active]="store.activePreset() === 'de-harsh'" [disabled]="store.numFrames() === 0 || store.abMode() === 'A'" (click)="store.applyPreset('de-harsh')">Quitar Chillido</button>
+          <button class="btn" [class.btn-active]="store.activePreset() === 'warm-bass'" [disabled]="store.numFrames() === 0 || store.abMode() === 'A'" (click)="store.applyPreset('warm-bass')">Más Cuerpo</button>
+          <button class="btn" [class.btn-active]="store.activePreset() === 'leveler'" [disabled]="store.numFrames() === 0 || store.abMode() === 'A'" (click)="store.applyPreset('leveler')">Nivelar Volumen</button>
+        </div>
+        <button class="btn full" style="margin-top:8px;" [disabled]="store.numFrames() === 0 || store.abMode() === 'A'" (click)="store.resetRestoration()">Resetear Ajustes Manuales</button>
+      </div>
+
+      <div class="card">
+        <h3>Limpieza y Dinámica</h3>
+        <div class="meters mono">
+          <div><span>Original</span><strong [style.color]="store.saturationOriginal().isSaturated ? 'var(--accent-2)' : 'var(--ok)'">{{ store.saturationOriginal().isSaturated ? 'SATURADO' : 'LIMPIO' }}</strong></div>
+          <div><span>Restaurado</span><strong [style.color]="store.saturationProcessed().isSaturated ? 'var(--accent-2)' : 'var(--ok)'">{{ store.saturationProcessed().isSaturated ? 'SATURADO' : 'LIMPIO' }}</strong></div>
+        </div>
+        <button class="btn btn-primary full" style="margin-bottom:8px;" [disabled]="store.numFrames() === 0 || store.abMode() === 'A'" (click)="store.autoFixSaturation()">Auto-Quitar Saturación</button>
+
+        <label class="slider">Quitar Saturación ({{ (store.fx().declipStrength * 100).toFixed(0) }}%)
+          <input type="range" min="0" max="1" step="0.05" [disabled]="store.abMode() === 'A'" [value]="store.fx().declipStrength"
+            (input)="store.updateFx({ declipStrength: +$any($event.target).value }, false)"
+            (change)="store.updateFx({ declipStrength: +$any($event.target).value }, true)" />
+        </label>
+        <label class="slider">Nivelador / Compresor ({{ (store.fx().levelerAmount * 100).toFixed(0) }}%)
+          <input type="range" min="0" max="1" step="0.05" [disabled]="store.abMode() === 'A'" [value]="store.fx().levelerAmount"
+            (input)="store.updateFx({ levelerAmount: +$any($event.target).value }, false)"
+            (change)="store.updateFx({ levelerAmount: +$any($event.target).value }, true)" />
+        </label>
+        <label class="slider">Puerta de Ruido ({{ (store.fx().gateAmount * 100).toFixed(0) }}%)
+          <input type="range" min="0" max="1" step="0.05" [disabled]="store.abMode() === 'A'" [value]="store.fx().gateAmount"
+            (input)="store.updateFx({ gateAmount: +$any($event.target).value }, false)"
+            (change)="store.updateFx({ gateAmount: +$any($event.target).value }, true)" />
+        </label>
+        <label class="slider">Volumen Maestro ({{ store.fx().masterGainDb }} dB)
+          <input type="range" min="-12" max="6" step="0.5" [disabled]="store.abMode() === 'A'" [value]="store.fx().masterGainDb"
+            (input)="store.updateFx({ masterGainDb: +$any($event.target).value }, false)"
+            (change)="store.updateFx({ masterGainDb: +$any($event.target).value }, true)" />
+        </label>
+      </div>
+
+      <div class="card">
+        <h3>EQ 3 Bandas (Se guarda en MP3)</h3>
+        <label class="slider">Graves ({{ store.eq().lowDb }} dB)
+          <input type="range" min="-12" max="12" step="0.5" [disabled]="store.abMode() === 'A'" [value]="store.eq().lowDb" (input)="updateEq('lowDb', $any($event.target).value)" />
+        </label>
+        <label class="slider">Medios ({{ store.eq().midDb }} dB)
+          <input type="range" min="-12" max="12" step="0.5" [disabled]="store.abMode() === 'A'" [value]="store.eq().midDb" (input)="updateEq('midDb', $any($event.target).value)" />
+        </label>
+        <label class="slider">Agudos ({{ store.eq().highDb }} dB)
+          <input type="range" min="-12" max="12" step="0.5" [disabled]="store.abMode() === 'A'" [value]="store.eq().highDb" (input)="updateEq('highDb', $any($event.target).value)" />
+        </label>
+      </div>
+    </aside>
+  </div>
+
+  <footer class="statusbar mono"><span>{{ store.status() }}</span></footer>
+</div>
